@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docqa - ask your documents</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --line: #2b3038; --text: #e6e8eb;
+    --muted: #8b93a1; --accent: #6ea8fe; --accent-bg: #1d2a40; --warn: #e5b567;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 18px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
+  form { display: flex; gap: 8px; }
+  input[type=text] {
+    flex: 1; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font: inherit;
+  }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button {
+    padding: 12px 18px; border-radius: 8px; border: 0; background: var(--accent);
+    color: #0b1220; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: wait; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 26px; }
+  .chip {
+    background: var(--panel); color: var(--muted); border: 1px solid var(--line);
+    font-weight: 400; font-size: 14px; padding: 6px 12px; border-radius: 999px;
+  }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+  .q { color: var(--muted); font-size: 14px; margin-bottom: 6px; }
+  .answer { white-space: pre-wrap; }
+  .cite {
+    display: inline-block; min-width: 1.5em; text-align: center; font-size: 12px;
+    background: var(--accent-bg); color: var(--accent); border-radius: 4px; padding: 0 4px;
+    margin: 0 1px; cursor: pointer; vertical-align: 1px;
+  }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .warn { color: var(--warn); font-size: 13px; margin-top: 8px; }
+  details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  .src { margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid var(--line); background: #181b20; border-radius: 0 6px 6px 0; }
+  .src.hl { border-left-color: var(--accent); }
+  .src-head { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .src-text { font-size: 14px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>docqa</h1>
+  <p class="sub">Ask a question; answers cite the passages they come from.</p>
+
+  <form id="form">
+    <input type="text" id="q" maxlength="500" placeholder="e.g. Koliko košta dijagnostika kvara?" autocomplete="off" required>
+    <button type="submit" id="go">Ask</button>
+  </form>
+  <div class="chips" id="chips"></div>
+  <div id="results"></div>
+</main>
+
+<script>
+const EXAMPLES = [
+  "Koliko košta dijagnostika kvara?",
+  "Koliko traje jamstvo na popravak?",
+  "Radite li nedjeljom?",
+  "Kako podnijeti reklamaciju?",
+  "koliko kosta prijevoz perilice",
+];
+
+const form = document.getElementById("form");
+const input = document.getElementById("q");
+const go = document.getElementById("go");
+const results = document.getElementById("results");
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;   // textContent only: never innerHTML
+  return node;
+}
+
+// Render "[1][2]" markers as clickable badges, everything else as plain text.
+function renderAnswer(text, sourcesEl) {
+  const box = el("div", "answer");
+  for (const part of text.split(/(\[\d+\])/)) {
+    const m = part.match(/^\[(\d+)\]$/);
+    if (m) {
+      const badge = el("span", "cite", m[1]);
+      badge.addEventListener("click", () => highlight(sourcesEl, m[1]));
+      box.appendChild(badge);
+    } else if (part) {
+      box.appendChild(document.createTextNode(part));
+    }
+  }
+  return box;
+}
+
+function highlight(sourcesEl, n) {
+  sourcesEl.open = true;
+  for (const node of sourcesEl.querySelectorAll(".src")) {
+    node.classList.toggle("hl", node.dataset.n === n);
+  }
+}
+
+function renderResult(data) {
+  const card = el("div", "card");
+  card.appendChild(el("div", "q", data.question));
+
+  const sourcesEl = el("details");
+  sourcesEl.appendChild(el("summary", null, `Sources (${data.sources.length})`));
+  for (const s of data.sources) {
+    const item = el("div", "src");
+    item.dataset.n = String(s.n);
+    const page = s.page ? `, p.${s.page}` : "";
+    item.appendChild(el("div", "src-head", `[${s.n}] ${s.doc} / ${s.section}${page}  ·  score ${s.score}`));
+    item.appendChild(el("div", "src-text", s.text));
+    sourcesEl.appendChild(item);
+  }
+
+  card.appendChild(renderAnswer(data.text, sourcesEl));
+  if (data.warning) card.appendChild(el("div", "warn", data.warning));
+  card.appendChild(el("div", "meta", `mode: ${data.mode}`));
+  if (data.sources.length) card.appendChild(sourcesEl);
+  results.prepend(card);
+}
+
+async function ask(question) {
+  go.disabled = true;
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    renderResult(await res.json());
+  } catch (err) {
+    const card = el("div", "card");
+    card.appendChild(el("div", "warn", String(err.message || err)));
+    results.prepend(card);
+  } finally {
+    go.disabled = false;
+  }
+}
+
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const question = input.value.trim();
+  if (question) ask(question);
+});
+
+const chips = document.getElementById("chips");
+for (const text of EXAMPLES) {
+  const chip = el("button", "chip", text);
+  chip.type = "button";
+  chip.addEventListener("click", () => { input.value = text; ask(text); });
+  chips.appendChild(chip);
+}
+</script>
+</body>
+</html>

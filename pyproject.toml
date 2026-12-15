@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docqa-rag"
+version = "0.1.0"
+description = "Small, dependency-light RAG pipeline: hybrid retrieval, cited answers, evaluation."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "anthropic>=0.40",
+    "fastapi>=0.110",
+    "numpy>=1.26",
+    "pypdf>=4.0",
+    "scikit-learn>=1.4",
+    "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+dense = ["sentence-transformers>=3.0"]
+dev = ["httpx>=0.27", "pytest>=8.0"]
+
+[project.scripts]
+docqa = "docqa.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+docqa = ["static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
